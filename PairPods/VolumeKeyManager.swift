@@ -29,7 +29,7 @@ final class VolumeKeyManager: ObservableObject {
          audioSharingManager: AudioSharingManager,
          audioVolumeManager: AudioVolumeManager,
          monitor: VolumeKeyMonitoring = VolumeKeyMonitor(),
-         overlay: VolumeOverlaying? = VolumeOverlay(),
+         overlay: VolumeOverlaying? = VolumeOverlay.make(),
          userDefaults: UserDefaults = .standard)
     {
         self.audioDeviceManager = audioDeviceManager

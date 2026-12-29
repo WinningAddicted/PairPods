@@ -191,15 +191,20 @@ if CommandLine.arguments.contains("--set-volumes") {
 }
 if CommandLine.arguments.contains("--e2e") {
     func volumes() { print("   VOLUMES  2ch \(volume("BlackHole2ch_UID"))  16ch \(volume("BlackHole16ch_UID"))") }
+    let size = NSSize(width: display.width, height: display.height), picture = NSImage(size: size)
+    picture.lockFocus(); NSGradient(colors: [.systemPink, .systemOrange, .systemTeal, .systemIndigo])!.draw(in: NSRect(origin: .zero, size: size), angle: 20); picture.unlockFocus()
+    let url = URL(fileURLWithPath: "/tmp/wall.png")
+    try? NSBitmapImageRep(data: picture.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: url)
+    try? NSWorkspace.shared.setDesktopImageURL(url, for: NSScreen.main!, options: [:]); Thread.sleep(forTimeInterval: 3)
     print("default output:", defaultOutputName()); volumes()
-    record("volume up") { post(NX_KEYTYPE_SOUND_UP) }; volumes()
+    record("first press after launch", seconds: 3.5) { post(NX_KEYTYPE_SOUND_UP) }; volumes()
     record("volume up again") { post(NX_KEYTYPE_SOUND_UP) }; volumes()
     record("held up, 6 repeats every 80ms", seconds: 3) { for _ in 0 ..< 6 { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.08) } }; volumes()
     record("held down, 8 repeats every 40ms", seconds: 3) { for _ in 0 ..< 8 { post(NX_KEYTYPE_SOUND_DOWN); Thread.sleep(forTimeInterval: 0.04) } }; volumes()
     record("mute") { post(NX_KEYTYPE_MUTE) }; volumes()
     record("mute again") { post(NX_KEYTYPE_MUTE) }; volumes()
     record("option-shift up") { post(NX_KEYTYPE_SOUND_UP, [.option, .shift]) }; volumes()
-    post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.6); shoot("e2e-up", area); shoot("e2e-up-screen", nil); Thread.sleep(forTimeInterval: 2.5)
+    post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.6); shoot("e2e-up", area); shoot("e2e-up-screen", nil); for (n, wait) in [0.25, 0.25, 0.25, 0.3].enumerated() { Thread.sleep(forTimeInterval: wait); shoot("e2e-fade\(n)", area) }; Thread.sleep(forTimeInterval: 2.5)
     post(NX_KEYTYPE_MUTE); Thread.sleep(forTimeInterval: 0.6); shoot("e2e-mute", area); Thread.sleep(forTimeInterval: 2.5)
     post(NX_KEYTYPE_MUTE); Thread.sleep(forTimeInterval: 2.5)
     print("default output:", defaultOutputName())

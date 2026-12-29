@@ -11,7 +11,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, macos-15-intel, xcode-27]
+        include:
+          - { runner: macos-26-intel, panel: apple }
+          - { runner: macos-26-intel, panel: drawn }
+          - { runner: xcode-27, panel: by-version }
+          - { runner: macos-15-intel, panel: by-version }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -29,6 +33,7 @@ jobs:
           edit("PairPods/VolumeKeyManager.swift", "isEnabled = userDefaults.bool(forKey: Self.enabledKey)", "isEnabled = true")
           edit("PairPods/PairPodsApp.swift", "    func applicationDidFinishLaunching(_: Notification) {", "    func applicationDidFinishLaunching(_: Notification) {\n        Task { try? await Task.sleep(for: .seconds(3)); await AppDependencies.shared.audioSharingManager.startSharing() }")
           PY
+          if [ "${{ matrix.panel }}" = drawn ]; then sed -i '' 's/#available(macOS 27, \*)/#available(macOS 26, *)/' PairPods/VolumeOverlay.swift; grep -n 'available(macOS 26' PairPods/VolumeOverlay.swift; fi
           sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com.wozniakpawel.PairPods;/PRODUCT_BUNDLE_IDENTIFIER = io.github.winningaddicted.PairPods;/' PairPods.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c 'Set :SUEnableAutomaticChecks false' PairPods/Info.plist
           /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' PairPods/PairPods.entitlements
