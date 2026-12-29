@@ -17,5 +17,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: ./scripts/ci/ensure-blackhole.sh
-      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | sort -V | tail -1)" && xcodebuild -version && swiftc -swift-version 5 -target "$(uname -m)-apple-macos26.0" -o panellab PairPods/VolumePanel.swift PairPods/VolumeOverlay.swift PairPods/LoggingService.swift .github/panel-lab/outputname.swift .github/panel-lab/main.swift
-      - run: ./panellab
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
+      - name: Build and run each glass mix
+        run: |
+          G='.glassEffect(.regular, in: .rect(cornerRadius: 22))'
+          grep -cF "$G" PairPods/VolumePanel.swift
+          i=0
+          for M in "$G" \
+                   '.glassEffect(.clear, in: .rect(cornerRadius: 22))' \
+                   '.glassEffect(.regular.tint(.white.opacity(0.12)), in: .rect(cornerRadius: 22))' \
+                   '.glassEffect(.regular.tint(.white.opacity(0.25)), in: .rect(cornerRadius: 22))' \
+                   '.background(.ultraThinMaterial, in: .rect(cornerRadius: 22))'; do
+            python3 - "$G" "$M" <<'PY'
+          import sys; s=open("PairPods/VolumePanel.swift").read(); open("/tmp/VolumePanel.swift","w").write(s.replace(sys.argv[1],sys.argv[2]))
+          PY
+            swiftc -swift-version 5 -target "$(uname -m)-apple-macos26.0" -o panellab /tmp/VolumePanel.swift PairPods/VolumeOverlay.swift PairPods/LoggingService.swift .github/panel-lab/outputname.swift .github/panel-lab/main.swift
+            echo "mix $i: $M"; ./panellab "m$i-"; i=$((i+1))
+          done

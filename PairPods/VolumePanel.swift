@@ -54,12 +54,14 @@ final class VolumePanel: VolumeOverlaying {
         }
         guard overlay != nil else { return }
 
+        var isShown = false
         while let found = overlay {
             window.level = NSWindow.Level(rawValue: found.layer + 1)
             place(over: found.frame)
-            if window.alphaValue == 0 {
+            if !isShown {
+                isShown = true
                 window.orderFrontRegardless()
-                fade(to: 1, duration: 0.15)
+                fade(to: 1, duration: 0.12)
             }
             try? await Task.sleep(for: .milliseconds(30))
             overlay = findOverlay()
