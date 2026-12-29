@@ -49,8 +49,8 @@ protocol VolumeKeyMonitoring {
 
 /// Reports volume key presses through a listen-only event tap.
 ///
-/// Listening needs Input Monitoring, which a sandboxed app can ask for. Swallowing the keys
-/// as well would need Accessibility, which it can't.
+/// Listening needs only Input Monitoring, which a sandboxed app can ask for. Swallowing the
+/// keys as well would need a far broader permission.
 @MainActor
 final class VolumeKeyMonitor: VolumeKeyMonitoring {
     private var tap: Tap?
