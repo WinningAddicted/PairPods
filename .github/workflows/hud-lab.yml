@@ -27,7 +27,7 @@ jobs:
               p = Path(path); s = p.read_text(); assert s.count(old) == 1, old; p.write_text(s.replace(old, new))
           edit("PairPods/AudioDevice.swift", "        isOutputDevice && (transportType == kAudioDeviceTransportTypeBluetooth ||", "        isOutputDevice && (uid.hasPrefix(\"BlackHole\") || transportType == kAudioDeviceTransportTypeBluetooth ||")
           edit("PairPods/VolumeKeyManager.swift", "isEnabled = userDefaults.bool(forKey: Self.enabledKey)", "isEnabled = true")
-          edit("PairPods/PairPodsApp.swift", "    func applicationWillTerminate(_: Notification) {", "    func applicationDidFinishLaunching(_: Notification) {\n        Task { try? await Task.sleep(for: .seconds(3)); await AppDependencies.shared.audioSharingManager.startSharing() }\n    }\n\n    func applicationWillTerminate(_: Notification) {")
+          edit("PairPods/PairPodsApp.swift", "    func applicationDidFinishLaunching(_: Notification) {", "    func applicationDidFinishLaunching(_: Notification) {\n        Task { try? await Task.sleep(for: .seconds(3)); await AppDependencies.shared.audioSharingManager.startSharing() }")
           PY
           sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com.wozniakpawel.PairPods;/PRODUCT_BUNDLE_IDENTIFIER = io.github.winningaddicted.PairPods;/' PairPods.xcodeproj/project.pbxproj
           /usr/libexec/PlistBuddy -c 'Set :SUEnableAutomaticChecks false' PairPods/Info.plist
@@ -47,6 +47,7 @@ jobs:
           open ./DerivedData/Build/Products/Release/PairPods.app; sleep 12
           pgrep -lf MacOS/PairPods
       - run: ./hudlab --e2e
+      - run: ./hudlab --who
       - name: What PairPods logged
         if: always()
         run: |

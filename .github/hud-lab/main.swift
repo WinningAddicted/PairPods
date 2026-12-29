@@ -175,6 +175,17 @@ func defaultOutputName() -> String {
     return name as String
 }
 
+if CommandLine.arguments.contains("--who") {
+    // Who owns the overlay window, and what else that process shows
+    let before = Set(windows().keys); post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.6)
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    for info in list {
+        let pid = info[kCGWindowOwnerPID as String] as? pid_t ?? 0, number = info[kCGWindowNumber as String] as? Int ?? 0
+        guard (info[kCGWindowLayer as String] as? Int ?? 0) > 20 else { continue }
+        print(before.contains(number) ? "old" : "NEW", info[kCGWindowOwnerName as String] ?? "", "layer", info[kCGWindowLayer as String] ?? "", "bundle", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "-", info[kCGWindowBounds as String].map { "\($0)".replacingOccurrences(of: "\n", with: "") } ?? "")
+    }
+    exit(0)
+}
 if CommandLine.arguments.contains("--set-volumes") {
     print("volumes", volume("BlackHole2ch_UID", set: 0.25), volume("BlackHole16ch_UID", set: 0.5)); exit(0)
 }
