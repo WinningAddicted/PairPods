@@ -1,0 +1,21 @@
+# Only on the local-build branch: records macOS's own volume overlay. Not part of the pull request.
+name: HUD lab
+on:
+  push:
+    branches: [local-build]
+    paths: ['.github/hud-lab/**', '.github/workflows/hud-lab.yml']
+permissions:
+  contents: read
+jobs:
+  record:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-15-intel, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: ./scripts/ci/ensure-blackhole.sh
+      - run: swiftc -swift-version 5 -o hudlab .github/hud-lab/main.swift
+      - run: ./hudlab
