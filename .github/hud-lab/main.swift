@@ -120,35 +120,61 @@ print("listen", CGPreflightListenEventAccess(), "post", CGPreflightPostEventAcce
 
 setDefaultOutput(device("BlackHole2ch_UID"))
 observe("normal-up") { post(NX_KEYTYPE_SOUND_UP) }
-observe("normal-mute") { post(NX_KEYTYPE_MUTE) }
-post(NX_KEYTYPE_MUTE)
 
 let multi = makeMultiOutput()
 setDefaultOutput(multi)
 observe("multi-up") { post(NX_KEYTYPE_SOUND_UP) }
 
-// Apple's private overlay call, as older volume apps use it
-if dlopen("/System/Library/PrivateFrameworks/OSD.framework/OSD", RTLD_NOW) != nil, let osd = NSClassFromString("OSDManager") as? NSObject.Type,
-   let manager = osd.perform(NSSelectorFromString("sharedManager"))?.takeUnretainedValue() as? NSObject {
+// What Apple's private overlay framework offers on this version
+func describe(_ cls: AnyClass, meta: Bool = false) {
+    var n = UInt32(0)
+    guard let list = class_copyMethodList(meta ? object_getClass(cls) : cls, &n) else { return }
+    for i in 0 ..< Int(n) { print("   \(meta ? "+" : "-")\(NSStringFromSelector(method_getName(list[i])))  \(method_getTypeEncoding(list[i]).map { String(cString: $0) } ?? "")") }
+    free(list)
+}
+let image = "/System/Library/PrivateFrameworks/OSD.framework/OSD"
+print("OSD framework", dlopen(image, RTLD_NOW) != nil)
+var imageCount = UInt32(0)
+let images = objc_copyImageNames(&imageCount)
+for i in 0 ..< Int(imageCount) where String(cString: images[i]).contains("/OSD.framework/") {
+    var n = UInt32(0)
+    if let names = objc_copyClassNamesForImage(images[i], &n) {
+        for k in 0 ..< Int(n) { let name = String(cString: names[k]); print(" class \(name)"); if let c: AnyClass = objc_getClass(name) as? AnyClass { describe(c, meta: true); describe(c) } }
+    }
+}
+for name in ["OSDUIHelperProtocol", "OSDRemoteProtocol", "OSDServiceProtocol"] {
+    guard let proto = objc_getProtocol(name) else { continue }
+    print(" protocol \(name)")
+    for required in [true, false] { var n = UInt32(0); if let l = protocol_copyMethodDescriptionList(proto, required, true, &n) { for i in 0 ..< Int(n) { print("   \(l[i].name.map(NSStringFromSelector) ?? "?")  \(l[i].types.map { String(cString: $0) } ?? "")") }; free(l) } }
+}
+
+if let osd = NSClassFromString("OSDManager") as? NSObject.Type, let manager = osd.perform(NSSelectorFromString("sharedManager"))?.takeUnretainedValue() as? NSObject {
     let selector = NSSelectorFromString("showImage:onDisplayID:priority:msecUntilFade:filledChiclets:totalChiclets:locked:")
-    print("OSDManager found, responds", manager.responds(to: selector))
     if manager.responds(to: selector), let imp = class_getMethodImplementation(object_getClass(manager), selector) {
         typealias Show = @convention(c) (AnyObject, Selector, Int64, UInt32, UInt32, UInt32, UInt32, UInt32, Bool) -> Void
-        let show = unsafeBitCast(imp, to: Show.self)
-        observe("private-osd") { show(manager, selector, 3, CGMainDisplayID(), 0x1F4, 1000, 9, 16, false) }
-        observe("private-osd-after-key") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.05); show(manager, selector, 3, CGMainDisplayID(), 0x1F4, 1000, 9, 16, false) }
+        let call = unsafeBitCast(imp, to: Show.self)
+        func show(_ image: Int64, _ filled: UInt32, _ total: UInt32) { call(manager, selector, image, CGMainDisplayID(), 0x1F4, 1500, filled, total, false) }
+        func picture(_ name: String, _ body: () -> Void) {
+            body(); Thread.sleep(forTimeInterval: 0.5)
+            let b = CGDisplayBounds(CGMainDisplayID())
+            shoot(name, ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? CGRect(x: b.maxX - 400, y: 0, width: 400, height: 170) : CGRect(x: b.midX - 130, y: b.maxY - 370, width: 260, height: 260))
+            Thread.sleep(forTimeInterval: 2.6)
+        }
+        // Control: does the bar fill up without any private call?
+        picture("a-key-only") { post(NX_KEYTYPE_SOUND_UP) }
+        picture("b-key-then-4of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 4, 16) }
+        picture("c-key-then-12of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 12, 16) }
+        picture("d-key-then-1of2") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 1, 2) }
+        picture("e-call-only-4of16") { show(3, 4, 16) }
+        picture("f-key-then-0of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 0, 16) }
+        picture("g-key-then-mute-image") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(4, 4, 16) }
+        picture("h-key-only-again") { post(NX_KEYTYPE_SOUND_UP) }
+        picture("i-key-twice") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.3); post(NX_KEYTYPE_SOUND_UP) }
     }
-} else { print("OSDManager not available") }
-
-// Does swallowing the key keep macOS's overlay away?
-let swallow: CGEventTapCallBack = { _, type, event, _ in
-    guard type.rawValue == UInt32(NX_SYSDEFINED), let e = NSEvent(cgEvent: event), e.subtype.rawValue == 8, [0, 1, 7].contains((e.data1 >> 16) & 0xFFFF) else { return Unmanaged.passUnretained(event) }
-    return nil
 }
-if let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: 1 << NX_SYSDEFINED, callback: swallow, userInfo: nil) {
-    let loop = Thread { CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes); CFRunLoopRun() }
-    loop.start(); Thread.sleep(forTimeInterval: 0.5)
-    observe("multi-up-swallowed") { post(NX_KEYTYPE_SOUND_UP) }
-} else { print("no active tap") }
+// Where the menu bar items and the overlay are
+post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.4)
+for w in windows().values.sorted(by: { $0.bounds.minX < $1.bounds.minX }) where w.layer > 20 { print("  window \(w.owner) layer \(w.layer) \(w.bounds)") }
+for s in NSScreen.screens { print("  screen \(s.frame) visible \(s.visibleFrame) insets \(s.safeAreaInsets)") }
 setDefaultOutput(device("BlackHole2ch_UID"))
 AudioHardwareDestroyAggregateDevice(multi)
