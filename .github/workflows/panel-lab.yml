@@ -1,0 +1,21 @@
+# Only on the local-build branch: compares panel designs with Apple's. Not part of the pull request.
+name: Panel lab
+on:
+  push:
+    branches: [local-build]
+    paths: ['.github/panel-lab/**', '.github/workflows/panel-lab.yml']
+permissions:
+  contents: read
+jobs:
+  panels:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: ./scripts/ci/ensure-blackhole.sh
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | sort -V | tail -1)" && xcodebuild -version && swiftc -swift-version 5 -target "$(uname -m)-apple-macos26.0" -o panellab .github/panel-lab/main.swift
+      - run: ./panellab
