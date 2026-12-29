@@ -37,6 +37,7 @@ jobs:
 
       - name: Build
         run: |
+          xcodebuild -resolvePackageDependencies -scheme PairPods -derivedDataPath ./DerivedData || xcodebuild -resolvePackageDependencies -scheme PairPods -derivedDataPath ./DerivedData
           xcodebuild build -scheme PairPods -configuration Release -derivedDataPath ./DerivedData \
             -destination 'generic/platform=macOS' ARCHS="x86_64 arm64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
@@ -62,38 +63,6 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent ./DerivedData/Build/Products/Release/PairPods.app PairPods-volume-keys.zip
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: PairPods-volume-keys-${{ matrix.runner }}
+          name: PairPods-volume-keys
           path: PairPods-volume-keys.zip
 
-  # Not needed for the app. Proves on real macOS that the key tap works, also inside the sandbox.
-  keytap:
-    runs-on: macos-26-intel
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Compile the real monitor into a small tool and a sandboxed app
-        run: |
-          csrutil status
-          sw_vers
-          swiftc -swift-version 6 -o keytap PairPods/VolumeKeyMonitor.swift PairPods/LoggingService.swift .github/keytap-check/main.swift
-          mkdir -p KeyTapCheck.app/Contents/MacOS && cp keytap KeyTapCheck.app/Contents/MacOS/KeyTapCheck
-          plutil -create xml1 KeyTapCheck.app/Contents/Info.plist
-          for kv in CFBundleIdentifier=io.github.winningaddicted.keytapcheck CFBundleExecutable=KeyTapCheck CFBundlePackageType=APPL CFBundleName=KeyTapCheck; do
-            plutil -insert "${kv%%=*}" -string "${kv#*=}" KeyTapCheck.app/Contents/Info.plist
-          done
-          plutil -insert LSUIElement -bool true KeyTapCheck.app/Contents/Info.plist
-          plutil -create xml1 sandbox.plist && /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' sandbox.plist
-          codesign -s - -f --options runtime --entitlements sandbox.plist KeyTapCheck.app
-          codesign -d --entitlements - KeyTapCheck.app
-      - name: Plain tool
-        run: ./keytap
-      - name: Sandboxed app, first without and then with Input Monitoring only
-        run: |
-          ID=io.github.winningaddicted.keytapcheck
-          OUT="$HOME/Library/Containers/$ID/Data/keytap-result.txt"
-          DB="/Library/Application Support/com.apple.TCC/TCC.db"
-          run() { rm -f "$OUT"; open -n KeyTapCheck.app; sleep 6; ./keytap >/dev/null; sleep 14; cat "$OUT" || echo "no result"; echo; }
-          echo "--- no permission"; run
-          sudo sqlite3 "$DB" "SELECT service, client, auth_value FROM access WHERE client LIKE '%keytapcheck%';"
-          sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServiceListenEvent', '$ID', 0, 2, 4, 1, 0);"
-          sudo killall tccd || true; sleep 2
-          echo "--- Input Monitoring allowed"; run
