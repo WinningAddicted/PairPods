@@ -1,4 +1,4 @@
-# Only on the local-build branch: records macOS's own volume overlay. Not part of the pull request.
+# Only on the local-build branch: tries the real app with virtual audio devices. Not part of the pull request.
 name: HUD lab
 on:
   push:
@@ -7,34 +7,49 @@ on:
 permissions:
   contents: read
 jobs:
-  record:
+  e2e:
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26-intel, macos-15-intel, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
       - run: ./scripts/ci/ensure-blackhole.sh
       - run: swiftc -swift-version 5 -o hudlab .github/hud-lab/main.swift
-      - name: Sandboxed apps, without and with leave to talk to the overlay service
+      # Everything else is the app as it will be installed: sandboxed, hardened, ad-hoc signed.
+      - name: Let the test use virtual devices, start sharing by itself and switch Volume Keys on
         run: |
-          swiftc -swift-version 5 -o osdcheck .github/hud-lab/sandboxed.swift
-          for kind in Plain Allowed; do
-            app=OSDCheck$kind.app; mkdir -p $app/Contents/MacOS; cp osdcheck $app/Contents/MacOS/OSDCheck
-            plutil -create xml1 $app/Contents/Info.plist
-            plutil -insert CFBundleIdentifier -string io.github.winningaddicted.osdcheck.$kind $app/Contents/Info.plist
-            plutil -insert CFBundleExecutable -string OSDCheck $app/Contents/Info.plist
-            plutil -insert CFBundlePackageType -string APPL $app/Contents/Info.plist
-            plutil -insert LSUIElement -bool true $app/Contents/Info.plist
-            plutil -create xml1 $kind.plist; /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' $kind.plist
+          python3 - <<'PY'
+          from pathlib import Path
+          def edit(path, old, new):
+              p = Path(path); s = p.read_text(); assert s.count(old) == 1, old; p.write_text(s.replace(old, new))
+          edit("PairPods/AudioDevice.swift", "        isOutputDevice && (transportType == kAudioDeviceTransportTypeBluetooth ||", "        isOutputDevice && (uid.hasPrefix(\"BlackHole\") || transportType == kAudioDeviceTransportTypeBluetooth ||")
+          edit("PairPods/VolumeKeyManager.swift", "isEnabled = userDefaults.bool(forKey: Self.enabledKey)", "isEnabled = true")
+          edit("PairPods/PairPodsApp.swift", "    func applicationWillTerminate(_: Notification) {", "    func applicationDidFinishLaunching(_: Notification) {\n        Task { try? await Task.sleep(for: .seconds(3)); await AppDependencies.shared.audioSharingManager.startSharing() }\n    }\n\n    func applicationWillTerminate(_: Notification) {")
+          PY
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com.wozniakpawel.PairPods;/PRODUCT_BUNDLE_IDENTIFIER = io.github.winningaddicted.PairPods;/' PairPods.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c 'Set :SUEnableAutomaticChecks false' PairPods/Info.plist
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' PairPods/PairPods.entitlements
+      - name: Build
+        run: |
+          for try in 1 2 3; do
+            xcodebuild build -quiet -scheme PairPods -configuration Release -derivedDataPath ./DerivedData \
+              CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO && break
           done
-          K=com.apple.security.temporary-exception.mach-lookup.global-name
-          /usr/libexec/PlistBuddy -c "Add :$K array" -c "Add :$K:0 string com.apple.OSDUIHelper" -c "Add :$K:1 string com.apple.controlcenter.osd" Allowed.plist
-          codesign -s - -f --options runtime --entitlements Plain.plist OSDCheckPlain.app
-          codesign -s - -f --options runtime --entitlements Allowed.plist OSDCheckAllowed.app
-      - run: ./hudlab --sandbox
-      - name: Sandbox denials
+          codesign -d --entitlements - ./DerivedData/Build/Products/Release/PairPods.app 2>&1 | grep -E "String|Key"
+      - name: Allow Input Monitoring only, then start PairPods
+        run: |
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('kTCCServiceListenEvent', 'io.github.winningaddicted.PairPods', 0, 2, 4, 1, 0);"
+          sudo killall tccd || true; sleep 2
+          ./hudlab --set-volumes
+          open ./DerivedData/Build/Products/Release/PairPods.app; sleep 12
+          pgrep -lf MacOS/PairPods
+      - run: ./hudlab --e2e
+      - name: What PairPods logged
         if: always()
-        run: log show --last 3m --style compact --predicate 'eventMessage CONTAINS "OSDCheck" AND eventMessage CONTAINS "deny"' | cut -c1-240 | tail -20
+        run: |
+          pgrep -lf MacOS/PairPods || echo "PairPods is no longer running"
+          log show --last 5m --style compact --predicate 'process == "PairPods" AND subsystem CONTAINS[c] "pairpods"' | cut -c1-200 | tail -40
+          log show --last 5m --style compact --predicate 'eventMessage CONTAINS "PairPods" AND eventMessage CONTAINS "deny"' | grep -v "log\[" | cut -c1-220 | tail -15

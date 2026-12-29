@@ -81,9 +81,9 @@ func shoot(_ name: String, _ rect: CGRect?) {
     else { emit(png, as: name + ".png") }
 }
 
-func post(_ key: Int32) {
+func post(_ key: Int32, _ flags: NSEvent.ModifierFlags = []) {
     for state in [0xA00, 0xB00] {
-        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                            subtype: 8, data1: Int(key) << 16 | state, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
     }
 }
@@ -98,6 +98,8 @@ let manager = (NSClassFromString("OSDManager") as! NSObject.Type).perform(NSSele
 let call = unsafeBitCast(class_getMethodImplementation(object_getClass(manager), selector)!, to: Show.self)
 func show(_ image: Int64, _ filled: UInt32, _ total: UInt32 = 16) { call(manager, selector, image, CGMainDisplayID(), 0x1F4, 1500, filled, total, false) }
 
+func shootLater(_: String) {}
+
 // MARK: frame by frame recording
 
 let isNew = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
@@ -109,7 +111,7 @@ final class Recorder: NSObject, SCStreamOutput {
     let lock = NSLock()
     private var frames: [(Double, String)] = []
     /// Bar row and its ends inside `area`, found from a picture on this version.
-    var bar = (y: 81, from: 112, to: 333, icon: 101)
+    var bar = isNew ? (y: 81, from: 112, to: 333, icon: 101) : (y: 205, from: 51, to: 210, icon: 100)
 
     func begin() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -152,6 +154,49 @@ func record(_ name: String, seconds: Double = 2.6, _ body: () -> Void) {
 }
 
 print(ProcessInfo.processInfo.operatingSystemVersionString, display, "capture", CGPreflightScreenCaptureAccess())
+
+// MARK: the real app, end to end
+
+func volume(_ uid: String, set new: Float? = nil) -> Float {
+    let id = device(uid)
+    var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioObjectPropertyScopeOutput, mElement: 0)
+    if !AudioObjectHasProperty(id, &addr) { addr.mElement = 1 }
+    var value = new ?? 0, size = UInt32(4)
+    if new != nil { AudioObjectSetPropertyData(id, &addr, 0, nil, size, &value) }
+    AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value)
+    return value
+}
+
+func defaultOutputName() -> String {
+    var id = AudioDeviceID(0), size = UInt32(4), addr = address(kAudioHardwarePropertyDefaultOutputDevice)
+    AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &id)
+    var name = "" as CFString; var nameSize = UInt32(MemoryLayout<CFString>.size), nameAddr = address(kAudioObjectPropertyName)
+    _ = withUnsafeMutablePointer(to: &name) { AudioObjectGetPropertyData(id, &nameAddr, 0, nil, &nameSize, $0) }
+    return name as String
+}
+
+if CommandLine.arguments.contains("--set-volumes") {
+    print("volumes", volume("BlackHole2ch_UID", set: 0.25), volume("BlackHole16ch_UID", set: 0.5)); exit(0)
+}
+if CommandLine.arguments.contains("--e2e") {
+    func volumes() { print("   VOLUMES  2ch \(volume("BlackHole2ch_UID"))  16ch \(volume("BlackHole16ch_UID"))") }
+    print("default output:", defaultOutputName()); volumes()
+    record("volume up") { post(NX_KEYTYPE_SOUND_UP) }; volumes()
+    record("volume up again") { post(NX_KEYTYPE_SOUND_UP) }; volumes()
+    record("held up, 6 repeats every 80ms", seconds: 3) { for _ in 0 ..< 6 { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.08) } }; volumes()
+    record("held down, 8 repeats every 40ms", seconds: 3) { for _ in 0 ..< 8 { post(NX_KEYTYPE_SOUND_DOWN); Thread.sleep(forTimeInterval: 0.04) } }; volumes()
+    record("mute") { post(NX_KEYTYPE_MUTE) }; volumes()
+    record("mute again") { post(NX_KEYTYPE_MUTE) }; volumes()
+    record("option-shift up") { post(NX_KEYTYPE_SOUND_UP, [.option, .shift]) }; volumes()
+    post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.6); shoot("e2e-up", area); shoot("e2e-up-screen", nil); Thread.sleep(forTimeInterval: 2.5)
+    post(NX_KEYTYPE_MUTE); Thread.sleep(forTimeInterval: 0.6); shoot("e2e-mute", area); Thread.sleep(forTimeInterval: 2.5)
+    post(NX_KEYTYPE_MUTE); Thread.sleep(forTimeInterval: 2.5)
+    print("default output:", defaultOutputName())
+    setDefaultOutput(device("BlackHole2ch_UID"))
+    record("another output is selected: macOS handles the key") { post(NX_KEYTYPE_SOUND_UP) }; volumes()
+    exit(0)
+}
+
 let multi = makeMultiOutput()
 setDefaultOutput(multi)
 post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 3) // first use is slow
@@ -182,7 +227,7 @@ if let ivars = class_copyIvarList(object_getClass(manager), &count) {
 }
 
 if FileManager.default.fileExists(atPath: "OSDCheck.app") || CommandLine.arguments.contains("--sandbox") {
-    for app in ["OSDCheckPlain.app", "OSDCheckAllowed.app"] { record("sandboxed \(app)", seconds: 5) { run("/usr/bin/open", ["-n", app]) } }
+    for app in ["OSDCheckPlain.app", "OSDCheckAllowed.app"] { shootLater("sandboxed-\(app)"); record("sandboxed \(app)", seconds: 5) { run("/usr/bin/open", ["-n", app]) } }
 }
 setDefaultOutput(device("BlackHole2ch_UID"))
 AudioHardwareDestroyAggregateDevice(multi)
