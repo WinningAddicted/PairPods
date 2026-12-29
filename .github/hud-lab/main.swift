@@ -1,6 +1,7 @@
 // Records what macOS itself draws for a volume key: which window, where, how long, and a picture.
 import AppKit
 import CoreAudio
+import ScreenCaptureKit
 import IOKit.hidsystem
 
 setvbuf(stdout, nil, _IONBF, 0)
@@ -87,94 +88,101 @@ func post(_ key: Int32) {
     }
 }
 
-/// Runs `action`, logs every window that appears or changes for 4 seconds, then repeats it for a picture.
-func observe(_ name: String, _ action: () -> Void) {
-    print("=== \(name)")
-    var last = windows()
-    let start = Date()
-    var area = CGRect.null
-    action()
-    while Date().timeIntervalSince(start) < 4 {
-        let now = windows()
-        let ms = Int(Date().timeIntervalSince(start) * 1000)
-        for (number, window) in now where last[number] != window && window.owner != "hudlab" {
-            print("  \(ms)ms \(last[number] == nil ? "new" : "chg") #\(number) \(window.owner) layer \(window.layer) alpha \(window.alpha) \(window.bounds)")
-            if window.bounds.width < 700 { area = area.union(window.bounds) }
-        }
-        for (number, window) in last where now[number] == nil { print("  \(ms)ms gone #\(number) \(window.owner)") }
-        last = now
-        Thread.sleep(forTimeInterval: 0.015)
+
+// MARK: Apple's private overlay call
+
+typealias Show = @convention(c) (AnyObject, Selector, Int64, UInt32, UInt32, UInt32, UInt32, UInt32, Bool) -> Void
+let selector = NSSelectorFromString("showImage:onDisplayID:priority:msecUntilFade:filledChiclets:totalChiclets:locked:")
+_ = dlopen("/System/Library/PrivateFrameworks/OSD.framework/OSD", RTLD_NOW)
+let manager = (NSClassFromString("OSDManager") as! NSObject.Type).perform(NSSelectorFromString("sharedManager"))!.takeUnretainedValue() as! NSObject
+let call = unsafeBitCast(class_getMethodImplementation(object_getClass(manager), selector)!, to: Show.self)
+func show(_ image: Int64, _ filled: UInt32, _ total: UInt32 = 16) { call(manager, selector, image, CGMainDisplayID(), 0x1F4, 1500, filled, total, false) }
+
+// MARK: frame by frame recording
+
+let isNew = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+let display = CGDisplayBounds(CGMainDisplayID())
+let area = isNew ? CGRect(x: display.maxX - 400, y: 0, width: 400, height: 170) : CGRect(x: display.midX - 130, y: display.maxY - 370, width: 260, height: 260)
+
+final class Recorder: NSObject, SCStreamOutput {
+    var stream: SCStream?
+    let lock = NSLock()
+    private var frames: [(Double, String)] = []
+    /// Bar row and its ends inside `area`, found from a picture on this version.
+    var bar = (y: 81, from: 112, to: 333, icon: 101)
+
+    func begin() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let config = SCStreamConfiguration()
+        config.sourceRect = area; config.width = Int(area.width); config.height = Int(area.height)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 60); config.pixelFormat = kCVPixelFormatType_32BGRA; config.showsCursor = false
+        let stream = SCStream(filter: SCContentFilter(display: content.displays[0], excludingWindows: []), configuration: config, delegate: nil)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
+        try await stream.startCapture()
+        self.stream = stream
     }
-    action()
-    Thread.sleep(forTimeInterval: 0.35)
-    shoot(name + "-screen", nil)
-    if !area.isNull {
-        Thread.sleep(forTimeInterval: 3); action(); Thread.sleep(forTimeInterval: 0.45)
-        shoot(name + "-close", area.insetBy(dx: -30, dy: -30).intersection(CGDisplayBounds(CGMainDisplayID())))
+
+    func stream(_: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of _: SCStreamOutputType) {
+        guard let image = buffer.imageBuffer else { return }
+        CVPixelBufferLockBaseAddress(image, .readOnly); defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        let base = CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self), stride = CVPixelBufferGetBytesPerRow(image)
+        func lum(_ x: Int, _ y: Int) -> Int { let p = base + y * stride + x * 4; return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3 }
+        let lit = (bar.from ... bar.to).filter { lum($0, bar.y) > 150 }.count
+        let icon = (bar.icon - 5 ... bar.icon + 3).map { lum($0, bar.y) }.max()!
+        let text = "fill \(Int((Double(lit) / Double(bar.to - bar.from + 1) * 16).rounded()))/16 icon \(icon / 32 * 32) panel \(lum(200, 66) / 8 * 8)"
+        lock.lock(); frames.append((buffer.presentationTimeStamp.seconds, text)); lock.unlock()
     }
-    Thread.sleep(forTimeInterval: 3)
+
+    func reset() { lock.lock(); frames = []; lock.unlock() }
+    func report(from zero: Double) {
+        lock.lock(); let all = frames; lock.unlock()
+        var last = ""
+        for (time, text) in all where text != last { print("   \(Int((time - zero) * 1000))ms \(text)"); last = text }
+    }
 }
 
-print(ProcessInfo.processInfo.operatingSystemVersionString, "display", CGDisplayBounds(CGMainDisplayID()), "scale", NSScreen.main?.backingScaleFactor ?? 0)
-print("listen", CGPreflightListenEventAccess(), "post", CGPreflightPostEventAccess(), "capture", CGPreflightScreenCaptureAccess())
+let recorder = Recorder()
+let ready = DispatchSemaphore(value: 0)
+Task { do { try await recorder.begin() } catch { print("capture failed", error) }; ready.signal() }
+ready.wait(); Thread.sleep(forTimeInterval: 1)
 
-setDefaultOutput(device("BlackHole2ch_UID"))
-observe("normal-up") { post(NX_KEYTYPE_SOUND_UP) }
+func record(_ name: String, seconds: Double = 2.6, _ body: () -> Void) {
+    print("--- \(name)"); recorder.reset()
+    let zero = CACurrentMediaTime(); body(); Thread.sleep(forTimeInterval: seconds); recorder.report(from: zero)
+}
 
+print(ProcessInfo.processInfo.operatingSystemVersionString, display, "capture", CGPreflightScreenCaptureAccess())
 let multi = makeMultiOutput()
 setDefaultOutput(multi)
-observe("multi-up") { post(NX_KEYTYPE_SOUND_UP) }
+post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 3) // first use is slow
 
-// What Apple's private overlay framework offers on this version
-func describe(_ cls: AnyClass, meta: Bool = false) {
-    var n = UInt32(0)
-    guard let list = class_copyMethodList(meta ? object_getClass(cls) : cls, &n) else { return }
-    for i in 0 ..< Int(n) { print("   \(meta ? "+" : "-")\(NSStringFromSelector(method_getName(list[i])))  \(method_getTypeEncoding(list[i]).map { String(cString: $0) } ?? "")") }
-    free(list)
-}
-let image = "/System/Library/PrivateFrameworks/OSD.framework/OSD"
-print("OSD framework", dlopen(image, RTLD_NOW) != nil)
-var imageCount = UInt32(0)
-let images = objc_copyImageNames(&imageCount)
-for i in 0 ..< Int(imageCount) where String(cString: images[i]).contains("/OSD.framework/") {
-    var n = UInt32(0)
-    if let names = objc_copyClassNamesForImage(images[i], &n) {
-        for k in 0 ..< Int(n) { let name = String(cString: names[k]); print(" class \(name)"); if let c: AnyClass = objc_getClass(name) as? AnyClass { describe(c, meta: true); describe(c) } }
+for image: Int64 in [3, 4, 5, 2] { for level: UInt32 in [0, 4, 8, 16] { record("call image \(image) level \(level)") { show(image, level) } } }
+show(4, 8); Thread.sleep(forTimeInterval: 0.5); shoot("image4-8of16", area); Thread.sleep(forTimeInterval: 2.6)
+show(4, 0); Thread.sleep(forTimeInterval: 0.5); shoot("image4-0of16", area); Thread.sleep(forTimeInterval: 2.6)
+
+record("animation 4 to 8 to 12") { show(4, 4); Thread.sleep(forTimeInterval: 0.6); show(4, 8); Thread.sleep(forTimeInterval: 0.6); show(4, 12) }
+record("key only") { post(NX_KEYTYPE_SOUND_UP) }
+for delay in [0.0, 0.01, 0.03, 0.06, 0.12] { record("key, call after \(Int(delay * 1000))ms") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: delay); show(4, 8) } }
+for delay in [0.01, 0.03] {
+    record("held key, 10 repeats every 80ms, call after \(Int(delay * 1000))ms", seconds: 3) {
+        for n in 0 ..< 10 { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: delay); show(4, UInt32(4 + n)); Thread.sleep(forTimeInterval: 0.08 - delay) }
     }
 }
-for name in ["OSDUIHelperProtocol", "OSDRemoteProtocol", "OSDServiceProtocol"] {
-    guard let proto = objc_getProtocol(name) else { continue }
-    print(" protocol \(name)")
-    for required in [true, false] { var n = UInt32(0); if let l = protocol_copyMethodDescriptionList(proto, required, true, &n) { for i in 0 ..< Int(n) { print("   \(l[i].name.map(NSStringFromSelector) ?? "?")  \(l[i].types.map { String(cString: $0) } ?? "")") }; free(l) } }
-}
 
-if let osd = NSClassFromString("OSDManager") as? NSObject.Type, let manager = osd.perform(NSSelectorFromString("sharedManager"))?.takeUnretainedValue() as? NSObject {
-    let selector = NSSelectorFromString("showImage:onDisplayID:priority:msecUntilFade:filledChiclets:totalChiclets:locked:")
-    if manager.responds(to: selector), let imp = class_getMethodImplementation(object_getClass(manager), selector) {
-        typealias Show = @convention(c) (AnyObject, Selector, Int64, UInt32, UInt32, UInt32, UInt32, UInt32, Bool) -> Void
-        let call = unsafeBitCast(imp, to: Show.self)
-        func show(_ image: Int64, _ filled: UInt32, _ total: UInt32) { call(manager, selector, image, CGMainDisplayID(), 0x1F4, 1500, filled, total, false) }
-        func picture(_ name: String, _ body: () -> Void) {
-            body(); Thread.sleep(forTimeInterval: 0.5)
-            let b = CGDisplayBounds(CGMainDisplayID())
-            shoot(name, ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? CGRect(x: b.maxX - 400, y: 0, width: 400, height: 170) : CGRect(x: b.midX - 130, y: b.maxY - 370, width: 260, height: 260))
-            Thread.sleep(forTimeInterval: 2.6)
-        }
-        // Control: does the bar fill up without any private call?
-        picture("a-key-only") { post(NX_KEYTYPE_SOUND_UP) }
-        picture("b-key-then-4of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 4, 16) }
-        picture("c-key-then-12of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 12, 16) }
-        picture("d-key-then-1of2") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 1, 2) }
-        picture("e-call-only-4of16") { show(3, 4, 16) }
-        picture("f-key-then-0of16") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(3, 0, 16) }
-        picture("g-key-then-mute-image") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.1); show(4, 4, 16) }
-        picture("h-key-only-again") { post(NX_KEYTYPE_SOUND_UP) }
-        picture("i-key-twice") { post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.3); post(NX_KEYTYPE_SOUND_UP) }
+// Which service the framework talks to, for the sandbox
+var count = UInt32(0)
+if let ivars = class_copyIvarList(object_getClass(manager), &count) {
+    for i in 0 ..< Int(count) {
+        let name = String(cString: ivar_getName(ivars[i])!), type = ivar_getTypeEncoding(ivars[i]).map { String(cString: $0) } ?? ""
+        print("ivar \(name) \(type)")
+        guard type.hasPrefix("@"), let value = object_getIvar(manager, ivars[i]) else { continue }
+        let items: [Any] = (value as? [Any]) ?? (value as? NSDictionary).map { Array($0.allValues) } ?? [value]
+        for item in items { if let o = item as? NSObject, o.responds(to: NSSelectorFromString("serviceName")) { print("SERVICE \(o.perform(NSSelectorFromString("serviceName"))?.takeUnretainedValue() as? String ?? "?")") } else { print("   \(String(describing: item).prefix(160))") } }
     }
 }
-// Where the menu bar items and the overlay are
-post(NX_KEYTYPE_SOUND_UP); Thread.sleep(forTimeInterval: 0.4)
-for w in windows().values.sorted(by: { $0.bounds.minX < $1.bounds.minX }) where w.layer > 20 { print("  window \(w.owner) layer \(w.layer) \(w.bounds)") }
-for s in NSScreen.screens { print("  screen \(s.frame) visible \(s.visibleFrame) insets \(s.safeAreaInsets)") }
+
+if FileManager.default.fileExists(atPath: "OSDCheck.app") || CommandLine.arguments.contains("--sandbox") {
+    for app in ["OSDCheckPlain.app", "OSDCheckAllowed.app"] { record("sandboxed \(app)", seconds: 5) { run("/usr/bin/open", ["-n", app]) } }
+}
 setDefaultOutput(device("BlackHole2ch_UID"))
 AudioHardwareDestroyAggregateDevice(multi)

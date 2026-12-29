@@ -11,11 +11,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, xcode-27]
+        runner: [macos-26-intel, macos-15-intel, xcode-27]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - run: ./scripts/ci/ensure-blackhole.sh
       - run: swiftc -swift-version 5 -o hudlab .github/hud-lab/main.swift
-      - run: ./hudlab
+      - name: Sandboxed apps, without and with leave to talk to the overlay service
+        run: |
+          swiftc -swift-version 5 -o osdcheck .github/hud-lab/sandboxed.swift
+          for kind in Plain Allowed; do
+            app=OSDCheck$kind.app; mkdir -p $app/Contents/MacOS; cp osdcheck $app/Contents/MacOS/OSDCheck
+            plutil -create xml1 $app/Contents/Info.plist
+            plutil -insert CFBundleIdentifier -string io.github.winningaddicted.osdcheck.$kind $app/Contents/Info.plist
+            plutil -insert CFBundleExecutable -string OSDCheck $app/Contents/Info.plist
+            plutil -insert CFBundlePackageType -string APPL $app/Contents/Info.plist
+            plutil -insert LSUIElement -bool true $app/Contents/Info.plist
+            plutil -create xml1 $kind.plist; /usr/libexec/PlistBuddy -c 'Add :com.apple.security.app-sandbox bool true' $kind.plist
+          done
+          K=com.apple.security.temporary-exception.mach-lookup.global-name
+          /usr/libexec/PlistBuddy -c "Add :$K array" -c "Add :$K:0 string com.apple.OSDUIHelper" -c "Add :$K:1 string com.apple.controlcenter.osd" Allowed.plist
+          codesign -s - -f --options runtime --entitlements Plain.plist OSDCheckPlain.app
+          codesign -s - -f --options runtime --entitlements Allowed.plist OSDCheckAllowed.app
+      - run: ./hudlab --sandbox
+      - name: Sandbox denials
+        if: always()
+        run: log show --last 3m --style compact --predicate 'eventMessage CONTAINS "OSDCheck" AND eventMessage CONTAINS "deny"' | cut -c1-240 | tail -20
