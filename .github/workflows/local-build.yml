@@ -1,0 +1,57 @@
+# Only on the local-build branch: makes a copy to install by hand. Not part of the pull request.
+name: Local build
+
+on:
+  push:
+    branches: [local-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: maxim-lobanov/setup-xcode@v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      # Its own identifier, so macOS keeps its data and permissions apart from the official
+      # app's. Update checks are off, so the official app can't replace it unnoticed.
+      - name: Mark as a local copy
+        run: |
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = com.wozniakpawel.PairPods;/PRODUCT_BUNDLE_IDENTIFIER = io.github.winningaddicted.PairPods;/' PairPods.xcodeproj/project.pbxproj
+          grep -c 'io.github.winningaddicted.PairPods;' PairPods.xcodeproj/project.pbxproj
+          /usr/libexec/PlistBuddy -c 'Set :SUEnableAutomaticChecks false' PairPods/Info.plist
+
+      - name: Build
+        run: |
+          xcodebuild build -scheme PairPods -configuration Release -derivedDataPath ./DerivedData \
+            -destination 'generic/platform=macOS' ARCHS="x86_64 arm64" ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+
+      - name: Check signature, sandbox and architectures
+        run: |
+          APP=./DerivedData/Build/Products/Release/PairPods.app
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -d --entitlements - --verbose=2 "$APP"
+          lipo -info "$APP/Contents/MacOS/PairPods"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist"
+
+      - name: Launch once
+        run: |
+          APP=./DerivedData/Build/Products/Release/PairPods.app
+          open "$APP"
+          sleep 8
+          pgrep -lf "PairPods.app/Contents/MacOS/PairPods"
+          log show --last 1m --style compact --predicate 'process == "PairPods"' | grep -iE "error|fault|warning" | head -20 || true
+
+      # upload-artifact drops the executable bit, so zip the app first.
+      - name: Zip
+        run: ditto -c -k --sequesterRsrc --keepParent ./DerivedData/Build/Products/Release/PairPods.app PairPods-volume-keys.zip
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: PairPods-volume-keys
+          path: PairPods-volume-keys.zip
