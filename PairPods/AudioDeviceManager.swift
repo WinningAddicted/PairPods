@@ -209,6 +209,13 @@ final class AudioDeviceManager: ObservableObject {
         logInfo("Multi-output device setup completed successfully")
     }
 
+    /// Whether shared audio is still the system output. The user can pick another device
+    /// without stopping sharing.
+    func isOutputDefault() async -> Bool {
+        guard let output else { return false }
+        return await audioSystem.fetchDefaultOutputDevice().1 == output.id
+    }
+
     func stopOutput() async {
         guard let output else { return }
         self.output = nil

@@ -42,6 +42,7 @@ PairPods is a macOS menubar app that lets you share audio between multiple Bluet
 - 🔌 Simple plug-and-play interface
 - ⚡️ Quick access from the menubar
 - 🎚️ Adjust volume levels for each device separately
+- ⌨️ Change the volume of all shared devices with your keyboard's volume keys
 - 🔄 Auto-reconnect when devices disconnect
 - ⏱️ Configurable auto-reconnect timeout (Off, 5 s, 10 s or 30 s)
 - 🔊 See each device's sample rate to understand audio quality and mismatch
@@ -86,6 +87,8 @@ PairPods checks for new versions itself and offers to install them, however you 
 4. Toggle "Share Audio" to start sharing
 5. Toggle again to stop sharing
 
+To use the volume keys while sharing, turn on "Volume Keys" in the menu and allow PairPods in System Settings → Privacy & Security → Input Monitoring. PairPods only listens for the volume keys, and only while it is sharing audio.
+
 ## Building from Source
 
 1. Prerequisites:
@@ -106,6 +109,7 @@ git clone https://github.com/wozniakpawel/PairPods.git
 ## Known Limitations
 
 - **Audio pitch shifting between devices with different sample rates**: When two Bluetooth devices have different native sample rates (e.g., 44,100 Hz vs 48,000 Hz), audio may sound pitch-shifted or warped on one device. PairPods now shows each device's sample rate in the menu so you can identify mismatches. If you experience pitch shifting, try using two devices of the same model or brand, as they are more likely to share the same native sample rate. You can also tap the crown icon to set a device as the master clock.
+- **macOS shows its "no volume control" symbol when you press a volume key**: macOS has no volume of its own for shared audio, so it shows the symbol even though PairPods changes the volume of your devices.
 
 ## Contributing
 

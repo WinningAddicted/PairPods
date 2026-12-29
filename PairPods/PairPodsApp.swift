@@ -35,6 +35,7 @@ struct PairPodsApp: App {
                 audioSharingManager: dependencies.audioSharingManager,
                 audioDeviceManager: dependencies.audioDeviceManager,
                 audioVolumeManager: dependencies.audioVolumeManager,
+                volumeKeyManager: dependencies.volumeKeyManager,
                 isMenuPresented: $isMenuPresented
             )
         } label: {
@@ -76,6 +77,7 @@ struct ContentView: View {
     @ObservedObject private var audioSharingManager: AudioSharingManager
     @ObservedObject private var audioDeviceManager: AudioDeviceManager
     @ObservedObject private var audioVolumeManager: AudioVolumeManager
+    @ObservedObject private var volumeKeyManager: VolumeKeyManager
     @Binding private var isMenuPresented: Bool
     @Environment(\.openWindow) private var openWindow
     @AppStorage("PairPods.ReconnectTimeout") private var reconnectTimeout: Double = 10.0
@@ -84,11 +86,13 @@ struct ContentView: View {
         audioSharingManager: AudioSharingManager,
         audioDeviceManager: AudioDeviceManager,
         audioVolumeManager: AudioVolumeManager,
+        volumeKeyManager: VolumeKeyManager,
         isMenuPresented: Binding<Bool>
     ) {
         self.audioSharingManager = audioSharingManager
         self.audioDeviceManager = audioDeviceManager
         self.audioVolumeManager = audioVolumeManager
+        self.volumeKeyManager = volumeKeyManager
         _isMenuPresented = isMenuPresented
     }
 
@@ -161,6 +165,22 @@ struct ContentView: View {
             }
             .accessibilityIdentifier("reconnectTimeoutPicker")
 
+            VolumeKeysToggle(volumeKeyManager: volumeKeyManager)
+                .accessibilityIdentifier("volumeKeysToggle")
+                .padding(.horizontal, -10)
+                .padding(.vertical, -4)
+
+            if volumeKeyManager.needsPermission {
+                MenuCommand("Allow in Input Monitoring Settings...") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .accessibilityIdentifier("inputMonitoringButton")
+                .padding(.horizontal, -14)
+                .padding(.vertical, -4)
+            }
+
             LaunchAtLoginMenuToggle()
                 .accessibilityIdentifier("launchAtLoginToggle")
                 .padding(.horizontal, -10)
@@ -218,6 +238,7 @@ struct ContentView: View {
             .padding(.vertical, -4)
         }
         .onAppear {
+            volumeKeyManager.refresh()
             Task {
                 await audioDeviceManager.refreshCompatibleDevices()
                 audioVolumeManager.refreshAllVolumes()
@@ -243,11 +264,17 @@ struct ContentView: View {
     let deviceManager = AudioDeviceManager(audioSystem: PreviewAudioSystem(), shouldShowAlerts: false)
     let sharingManager = AudioSharingManager(audioDeviceManager: deviceManager)
     let volumeManager = AudioVolumeManager(audioDeviceManager: deviceManager)
+    let volumeKeyManager = VolumeKeyManager(
+        audioDeviceManager: deviceManager,
+        audioSharingManager: sharingManager,
+        audioVolumeManager: volumeManager
+    )
 
     return ContentView(
         audioSharingManager: sharingManager,
         audioDeviceManager: deviceManager,
         audioVolumeManager: volumeManager,
+        volumeKeyManager: volumeKeyManager,
         isMenuPresented: .constant(true)
     )
     .frame(maxWidth: 270)
@@ -268,6 +295,22 @@ struct MenuBarIcon: View {
                 audioSharingManager.isSharingAudio ? Color.blue : Color.secondary
             )
             .accessibilityIdentifier("menuBarIcon")
+    }
+}
+
+struct VolumeKeysToggle: View {
+    @ObservedObject var volumeKeyManager: VolumeKeyManager
+
+    var body: some View {
+        MenuToggleItem(
+            isOn: Binding(
+                get: { volumeKeyManager.isEnabled },
+                set: { volumeKeyManager.setEnabled($0) }
+            )
+        ) {
+            Text("Volume Keys")
+        }
+        .help("Change the volume of all shared devices with the volume keys")
     }
 }
 

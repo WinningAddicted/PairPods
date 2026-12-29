@@ -11,6 +11,8 @@
 		0C3578DE2DB43E7D00354DE5 /* MacControlCenterUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0C3578DD2DB43E7D00354DE5 /* MacControlCenterUI */; };
 		0C9788B92DB3A4EB00CC5176 /* DeviceVolumeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9788B82DB3A4EB00CC5176 /* DeviceVolumeView.swift */; };
 		0C9788BB2DB3A4F200CC5176 /* AudioVolumeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9788BA2DB3A4F200CC5176 /* AudioVolumeManager.swift */; };
+		0685E9A543131E82245BD653 /* VolumeKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCEDD52F7303500D470F8F88 /* VolumeKeyManager.swift */; };
+		DFA2E461EFF0C394FC072A3B /* VolumeKeyMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73491C3B26CC1355D844DE1C /* VolumeKeyMonitor.swift */; };
 		0CF7B1D52DB6DD0300EEB3B7 /* MenuToggleItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF7B1D42DB6DD0300EEB3B7 /* MenuToggleItem.swift */; };
 		E914ED342D660ACB00624746 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E914ED332D660ACB00624746 /* AboutView.swift */; };
 		E958D9FA2CA96D4600A4FC9C /* AppDependencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = E958D9F92CA96D4600A4FC9C /* AppDependencies.swift */; };
@@ -48,6 +50,8 @@
 		16B740F1600D4F9391293357 /* CoreAudioListeners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CoreAudioListeners.h; sourceTree = "<group>"; };
 		0C9788B82DB3A4EB00CC5176 /* DeviceVolumeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceVolumeView.swift; sourceTree = "<group>"; };
 		0C9788BA2DB3A4F200CC5176 /* AudioVolumeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioVolumeManager.swift; sourceTree = "<group>"; };
+		FCEDD52F7303500D470F8F88 /* VolumeKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeKeyManager.swift; sourceTree = "<group>"; };
+		73491C3B26CC1355D844DE1C /* VolumeKeyMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeKeyMonitor.swift; sourceTree = "<group>"; };
 		0CF7B1D42DB6DD0300EEB3B7 /* MenuToggleItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuToggleItem.swift; sourceTree = "<group>"; };
 		E914ED332D660ACB00624746 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		E958D9E82CA961B700A4FC9C /* PairPodsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PairPodsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -134,6 +138,8 @@
 				16B740F1600D4F9391293356 /* AudioDeviceMonitor.swift */,
 				16B740F1600D4F9391293357 /* CoreAudioListeners.h */,
 				0C9788BA2DB3A4F200CC5176 /* AudioVolumeManager.swift */,
+				FCEDD52F7303500D470F8F88 /* VolumeKeyManager.swift */,
+				73491C3B26CC1355D844DE1C /* VolumeKeyMonitor.swift */,
 				E958DA092CAABF0D00A4FC9C /* AudioDevice.swift */,
 				E985A9C52B95975A005494FA /* AudioSharingManager.swift */,
 				AA0000012F000004000TESTS /* AudioSystemQuerying.swift */,
@@ -293,6 +299,8 @@
 				E958D9FA2CA96D4600A4FC9C /* AppDependencies.swift in Sources */,
 				E958DA002CAA93B200A4FC9C /* LoggingService.swift in Sources */,
 				0C9788BB2DB3A4F200CC5176 /* AudioVolumeManager.swift in Sources */,
+				0685E9A543131E82245BD653 /* VolumeKeyManager.swift in Sources */,
+				DFA2E461EFF0C394FC072A3B /* VolumeKeyMonitor.swift in Sources */,
 				E985A9C62B95975A005494FA /* AudioSharingManager.swift in Sources */,
 				0C9788B92DB3A4EB00CC5176 /* DeviceVolumeView.swift in Sources */,
 				16B740F1600D4F9391293355 /* AudioDeviceMonitor.swift in Sources */,

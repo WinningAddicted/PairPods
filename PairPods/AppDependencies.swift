@@ -16,11 +16,17 @@ final class AppDependencies: ObservableObject {
     let audioDeviceManager: AudioDeviceManager
     let audioSharingManager: AudioSharingManager
     let audioVolumeManager: AudioVolumeManager
+    let volumeKeyManager: VolumeKeyManager
 
     init() {
         audioDeviceManager = AudioDeviceManager(shouldShowAlerts: true)
         audioSharingManager = AudioSharingManager(audioDeviceManager: audioDeviceManager)
         audioVolumeManager = AudioVolumeManager(audioDeviceManager: audioDeviceManager)
+        volumeKeyManager = VolumeKeyManager(
+            audioDeviceManager: audioDeviceManager,
+            audioSharingManager: audioSharingManager,
+            audioVolumeManager: audioVolumeManager
+        )
     }
 
     /// Synchronous cleanup for use in applicationWillTerminate where async work

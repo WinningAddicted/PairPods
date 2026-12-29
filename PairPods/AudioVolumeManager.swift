@@ -23,6 +23,9 @@ final class AudioVolumeManager: ObservableObject {
     @Published private(set) var deviceVolumes: [AudioDeviceID: Float] = [:]
     @Published private(set) var lastKnownVolumes: [String: Float] = [:] // Cache by device UID
 
+    /// Levels to return to after the mute key, by device UID. Empty when not muted.
+    private var volumesBeforeMute: [String: Float] = [:]
+
     init(audioDeviceManager: AudioDeviceManager, userDefaults: UserDefaults = .standard) {
         self.audioDeviceManager = audioDeviceManager
         self.userDefaults = userDefaults
@@ -102,7 +105,42 @@ final class AudioVolumeManager: ObservableObject {
         return defaultVolume
     }
 
+    /// Apply a volume key press to every shared device, each from its own level
+    func handle(_ press: VolumeKeyPress) async {
+        let devices = audioDeviceManager.selectedDevices
+        // Moving a slider while muted ends the mute
+        if devices.contains(where: { currentVolume(of: $0) > 0 }) {
+            volumesBeforeMute = [:]
+        }
+        let restored = volumesBeforeMute
+        volumesBeforeMute = [:]
+
+        for device in devices {
+            let level = restored[device.uid] ?? currentVolume(of: device)
+            switch press {
+            case let .step(step):
+                await setVolume(for: device.id, volume: Self.level(level, movedBy: step))
+            case .mute where restored.isEmpty:
+                volumesBeforeMute[device.uid] = level
+                await setVolume(for: device.id, volume: 0)
+            case .mute:
+                await setVolume(for: device.id, volume: level)
+            }
+        }
+    }
+
     // MARK: - Private Methods
+
+    private func currentVolume(of device: AudioDevice) -> Float {
+        deviceVolumes[device.id] ?? getDefaultVolume(for: device)
+    }
+
+    /// Bluetooth devices report levels slightly off the ones they were given. Rounding to a
+    /// whole step first keeps every press one full step.
+    private static func level(_ level: Float, movedBy step: Float) -> Float {
+        let size = abs(step)
+        return min(max((level / size).rounded() * size + step, 0), 1)
+    }
 
     /// Refresh volumes for a specific set of devices
     private func refreshVolumesForDevices(_ devices: [AudioDevice]) {
