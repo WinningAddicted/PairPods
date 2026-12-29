@@ -14,6 +14,7 @@ struct VolumeKeyTests {
     private let defaults = TestDefaults.make()
     private let audio = MockAudioSystem()
     private let monitor = MockVolumeKeyMonitor()
+    private let overlay = MockVolumeOverlay()
     private let devices: AudioDeviceManager
     private let sharing: AudioSharingManager
     private let volumes: AudioVolumeManager
@@ -29,7 +30,7 @@ struct VolumeKeyTests {
         devices = AudioDeviceManager(audioSystem: audio, shouldShowAlerts: false, monitorHardware: false, userDefaults: defaults, notificationCenter: NotificationCenter())
         sharing = AudioSharingManager(audioDeviceManager: devices, userDefaults: defaults)
         volumes = AudioVolumeManager(audioDeviceManager: devices, userDefaults: defaults)
-        keys = VolumeKeyManager(audioDeviceManager: devices, audioSharingManager: sharing, audioVolumeManager: volumes, monitor: monitor, userDefaults: defaults)
+        keys = VolumeKeyManager(audioDeviceManager: devices, audioSharingManager: sharing, audioVolumeManager: volumes, monitor: monitor, overlay: overlay, userDefaults: defaults)
         await devices.refreshCompatibleDevices()
     }
 
@@ -168,7 +169,7 @@ struct VolumeKeyTests {
     func remembersSetting() {
         #expect(!keys.isEnabled)
         keys.setEnabled(true)
-        let relaunched = VolumeKeyManager(audioDeviceManager: devices, audioSharingManager: sharing, audioVolumeManager: volumes, monitor: monitor, userDefaults: defaults)
+        let relaunched = VolumeKeyManager(audioDeviceManager: devices, audioSharingManager: sharing, audioVolumeManager: volumes, monitor: monitor, overlay: overlay, userDefaults: defaults)
         #expect(relaunched.isEnabled)
     }
 
@@ -184,10 +185,29 @@ struct VolumeKeyTests {
         try await waitUntil { audio.fetchDefaultOutputCalls > checks }
         try await Task.sleep(for: .milliseconds(50))
         expectVolumes(0.5, 0.5)
+        #expect(overlay.levels.isEmpty)
 
         audio.defaultDevice = (nil, 999)
         monitor.press(.step(1 / 16))
         try await waitUntil { volumes.deviceVolumes[1] == 0.5625 && volumes.deviceVolumes[2] == 0.5625 }
+    }
+
+    @Test("The overlay shows the average level of the shared devices after each press")
+    func showsAverageLevel() async throws {
+        keys.setEnabled(true)
+        await sharing.startSharing()
+        await setVolumes(0.25, 0.75)
+
+        monitor.press(.step(1 / 16))
+        try await waitUntil { overlay.levels.count == 1 }
+        monitor.press(.mute)
+        try await waitUntil { overlay.levels.count == 2 }
+        monitor.press(.mute)
+        try await waitUntil { overlay.levels.count == 3 }
+        #expect(overlay.levels == [0.5625, 0, 0.5625])
+
+        devices.setDeviceExcluded("keys-b", excluded: true)
+        #expect(volumes.sharedLevel == 0.3125)
     }
 
     // MARK: - Helpers

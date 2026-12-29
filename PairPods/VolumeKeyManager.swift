@@ -17,6 +17,7 @@ final class VolumeKeyManager: ObservableObject {
     private let audioDeviceManager: AudioDeviceManager
     private let audioVolumeManager: AudioVolumeManager
     private let monitor: VolumeKeyMonitoring
+    private let overlay: VolumeOverlaying?
     private let userDefaults: UserDefaults
     private var isSharing = false
     private var cancellable: AnyCancellable?
@@ -28,11 +29,13 @@ final class VolumeKeyManager: ObservableObject {
          audioSharingManager: AudioSharingManager,
          audioVolumeManager: AudioVolumeManager,
          monitor: VolumeKeyMonitoring = VolumeKeyMonitor(),
+         overlay: VolumeOverlaying? = VolumeOverlay.make(),
          userDefaults: UserDefaults = .standard)
     {
         self.audioDeviceManager = audioDeviceManager
         self.audioVolumeManager = audioVolumeManager
         self.monitor = monitor
+        self.overlay = overlay
         self.userDefaults = userDefaults
         isEnabled = userDefaults.bool(forKey: Self.enabledKey)
 
@@ -71,6 +74,7 @@ final class VolumeKeyManager: ObservableObject {
             // If the user picked another output while sharing, macOS handles the keys for it.
             guard await audioDeviceManager.isOutputDefault() else { return }
             await audioVolumeManager.handle(press)
+            overlay?.show(audioVolumeManager.sharedLevel)
         }
     }
 }

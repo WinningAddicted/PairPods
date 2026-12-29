@@ -23,13 +23,13 @@ jobs:
       matrix:
         include:
           - macos: "15 (Sequoia)"
-            runner: macos-15
+            runner: macos-15-intel
             # Newest Xcode on the older OS: this leg covers the macOS 15 runtime, not an
             # old compiler. Releases are built with latest-stable.
             xcode: "latest-stable"
             arch: "Universal"
           - macos: "Latest"
-            runner: macos-latest
+            runner: macos-26-intel
             xcode: "latest-stable"
             arch: "Universal"
     steps:
