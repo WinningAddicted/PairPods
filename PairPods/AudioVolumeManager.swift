@@ -105,6 +105,13 @@ final class AudioVolumeManager: ObservableObject {
         return defaultVolume
     }
 
+    /// The average level of the shared devices, for macOS's overlay, which has a single bar.
+    /// It moves whenever any of them does, and is full or empty only when they all are.
+    var sharedLevel: Float {
+        let levels = audioDeviceManager.selectedDevices.map(currentVolume)
+        return levels.isEmpty ? 0 : levels.reduce(0, +) / Float(levels.count)
+    }
+
     /// Apply a volume key press to every shared device, each from its own level
     func handle(_ press: VolumeKeyPress) async {
         let devices = audioDeviceManager.selectedDevices
