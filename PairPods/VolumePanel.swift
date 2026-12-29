@@ -94,18 +94,22 @@ final class VolumePanel: VolumeOverlaying {
         }.first
     }
 
-    /// macOS centers the drawing in its window, 10 points below the menu bar.
     private func place(over overlay: CGRect) {
         guard let primary = NSScreen.screens.first else { return }
-        let center = CGPoint(x: overlay.midX, y: primary.frame.maxY - overlay.midY)
+        let top = primary.frame.maxY
+        let center = CGPoint(x: overlay.midX, y: top - overlay.midY)
         let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? primary
-        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY - 1
-        let screenTop = primary.frame.maxY - screen.frame.maxY
-        let top = max(overlay.minY, screenTop + menuBar) + 10
-        window.setFrameTopLeftPoint(CGPoint(
-            x: overlay.midX - window.frame.width / 2,
-            y: primary.frame.maxY - top + Self.margin
-        ))
+        // The visible area starts one point below the menu bar
+        let corner = Self.topLeft(over: overlay, menuBarBottom: top - screen.visibleFrame.maxY - 1)
+        window.setFrameTopLeftPoint(CGPoint(x: corner.x - Self.margin, y: top - corner.y + Self.margin))
+    }
+
+    /// macOS centers the drawing in its window, 10 points below the menu bar.
+    static func topLeft(over overlay: CGRect, menuBarBottom: CGFloat) -> CGPoint {
+        CGPoint(
+            x: overlay.midX - VolumePanelView.size.width / 2,
+            y: max(overlay.minY, menuBarBottom) + 10
+        )
     }
 }
 
