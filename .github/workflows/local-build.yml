@@ -11,7 +11,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Whichever machine type is free first; the result is the same universal app.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: maxim-lobanov/setup-xcode@v1.7.0
@@ -53,5 +58,5 @@ jobs:
         run: ditto -c -k --sequesterRsrc --keepParent ./DerivedData/Build/Products/Release/PairPods.app PairPods-volume-keys.zip
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: PairPods-volume-keys
+          name: PairPods-volume-keys-${{ matrix.runner }}
           path: PairPods-volume-keys.zip
