@@ -70,6 +70,8 @@ for (wall, draw) in walls {
     if !is27 { post(NX_KEYTYPE_SOUND_UP); MainActor.assumeIsolated { apple?.show(0.5) }; pump(0.8); shoot("\(wall)-apple", corner); pump(2.5) }
     else { setDefault(device("BlackHole2ch_UID")); setVolume("BlackHole2ch_UID", 7 / 16); post(NX_KEYTYPE_SOUND_UP); pump(0.8); shoot("\(wall)-apple", corner); pump(2.5); setDefault(multi) }
     post(NX_KEYTYPE_SOUND_UP); pump(0.8); shoot("\(wall)-grey", corner); pump(2.5)
+    // The first moments of a press, to see whether Apple's empty bar shows through
+    for (n, wait) in [0.12, 0.2, 0.3, 0.45].enumerated() { post(NX_KEYTYPE_SOUND_UP); MainActor.assumeIsolated { mine.show(0.5) }; pump(wait); shoot("\(wall)-start\(n)", corner); pump(2.5) }
     for level: Float in [0.5, 0, 1] {
         post(NX_KEYTYPE_SOUND_UP); MainActor.assumeIsolated { mine.show(level) }; pump(0.8); shoot("\(wall)-mine-\(Int(level * 16))", corner); pump(2.5)
     }
