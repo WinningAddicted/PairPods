@@ -4,7 +4,7 @@ name: Local build
 on:
   push:
     branches: [local-build]
-    paths-ignore: ['.github/hud-lab/**', '.github/workflows/hud-lab.yml']
+    paths-ignore: ['.github/hud-lab/**', '.github/panel-lab/**', '.github/workflows/hud-lab.yml', '.github/workflows/panel-lab.yml']
   workflow_dispatch:
 
 permissions:
