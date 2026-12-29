@@ -27,6 +27,7 @@ extension NotificationCenter {
 
 @MainActor
 final class AudioDeviceManager: ObservableObject {
+    static let outputName = "PairPods Output Device"
     private let multiOutputDeviceUID = "PairPodsOutputDevice"
     private static let excludedDeviceUIDsKey = "excludedDeviceUIDs"
     private static let deviceOrderKey = "PairPods.DeviceOrder"
@@ -193,7 +194,7 @@ final class AudioDeviceManager: ObservableObject {
 
         let sorted = selectDevicesForSharing(selected)
         let id = try await audioSystem.createAggregateDevice(
-            name: "PairPods Output Device",
+            name: Self.outputName,
             uid: multiOutputDeviceUID,
             masterUID: sorted[0].uid,
             subDeviceUIDs: sorted.map(\.uid)

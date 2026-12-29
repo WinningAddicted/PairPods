@@ -109,7 +109,6 @@ git clone https://github.com/wozniakpawel/PairPods.git
 ## Known Limitations
 
 - **Audio pitch shifting between devices with different sample rates**: When two Bluetooth devices have different native sample rates (e.g., 44,100 Hz vs 48,000 Hz), audio may sound pitch-shifted or warped on one device. PairPods now shows each device's sample rate in the menu so you can identify mismatches. If you experience pitch shifting, try using two devices of the same model or brand, as they are more likely to share the same native sample rate. You can also tap the crown icon to set a device as the master clock.
-- **macOS's volume overlay stays empty when you press a volume key**: macOS has no volume of its own for shared audio, so its overlay shows no level even though PairPods changes the volume of your devices.
 
 ## Contributing
 
