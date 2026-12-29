@@ -32,7 +32,6 @@ final class VolumePanel: VolumeOverlaying {
         window.backgroundColor = .clear
         window.hasShadow = false
         window.ignoresMouseEvents = true
-        window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.alphaValue = 0
     }
@@ -48,21 +47,22 @@ final class VolumePanel: VolumeOverlaying {
 
     /// Follows macOS's overlay from the moment it comes up until it is gone.
     private func coverOverlay() async {
-        var overlay = overlayFrame()
+        var overlay = findOverlay()
         for _ in 0 ..< 150 where overlay == nil {
             try? await Task.sleep(for: .milliseconds(10))
-            overlay = overlayFrame()
+            overlay = findOverlay()
         }
         guard overlay != nil else { return }
 
-        while let frame = overlay {
-            place(over: frame)
+        while let found = overlay {
+            window.level = NSWindow.Level(rawValue: found.layer + 1)
+            place(over: found.frame)
             if window.alphaValue == 0 {
                 window.orderFrontRegardless()
                 fade(to: 1, duration: 0.15)
             }
             try? await Task.sleep(for: .milliseconds(30))
-            overlay = overlayFrame()
+            overlay = findOverlay()
         }
         fade(to: 0, duration: 0.2)
     }
@@ -74,20 +74,21 @@ final class VolumePanel: VolumeOverlaying {
         }
     }
 
-    /// The overlay's window, in screen coordinates that start at the top left. Windows can be
-    /// listed without any permission.
-    private func overlayFrame() -> CGRect? {
+    /// The overlay's window, with its frame measured from the top left of the primary screen.
+    /// Windows can be listed without any permission.
+    private func findOverlay() -> (frame: CGRect, layer: Int)? {
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[CFString: Any]]
-        return windows?.lazy.compactMap { window -> CGRect? in
+        return windows?.lazy.compactMap { window -> (frame: CGRect, layer: Int)? in
             guard let bounds = window[kCGWindowBounds] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds),
+                  let layer = window[kCGWindowLayer] as? Int,
                   // Menus and Control Center come from the same process
                   (300 ... 420).contains(frame.width), (100 ... 200).contains(frame.height),
                   let owner = window[kCGWindowOwnerPID] as? pid_t,
                   let app = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier,
                   ["com.apple.MenuBarAgent", "com.apple.controlcenter"].contains(app)
             else { return nil }
-            return frame
+            return (frame, layer)
         }.first
     }
 

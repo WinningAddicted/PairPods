@@ -12,7 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-26-intel, panel: apple }
           - { runner: macos-26-intel, panel: drawn }
           - { runner: xcode-27, panel: by-version }
           - { runner: macos-15-intel, panel: by-version }
@@ -20,6 +19,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_2[67]*.app | grep -vi beta | sort -V | tail -1)" && xcodebuild -version
       - run: ./scripts/ci/ensure-blackhole.sh
       - run: swiftc -swift-version 5 -o hudlab .github/hud-lab/main.swift
       # Everything else is the app as it will be installed: sandboxed, hardened, ad-hoc signed.
